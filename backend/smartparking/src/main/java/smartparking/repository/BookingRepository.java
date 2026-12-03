@@ -1,4 +1,3 @@
-
 package smartparking.repository;
 
 import java.time.LocalDateTime;
@@ -21,6 +20,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     List<Booking> findByStatus(String status);
 
+    // Prevent overlapping bookings
     @Query("""
         SELECT COUNT(b) > 0
         FROM Booking b
@@ -33,5 +33,28 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
             @Param("slotId") Long slotId,
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime") LocalDateTime endTime
+    );
+
+    // Find all currently active bookings
+    @Query("""
+        SELECT b
+        FROM Booking b
+        WHERE b.status = 'CONFIRMED'
+        AND b.startTime <= :now
+        AND b.endTime > :now
+    """)
+    List<Booking> findActiveBookings(
+            @Param("now") LocalDateTime now
+    );
+
+    // Find all expired bookings
+    @Query("""
+        SELECT b
+        FROM Booking b
+        WHERE b.status = 'CONFIRMED'
+        AND b.endTime <= :now
+    """)
+    List<Booking> findExpiredBookings(
+            @Param("now") LocalDateTime now
     );
 }

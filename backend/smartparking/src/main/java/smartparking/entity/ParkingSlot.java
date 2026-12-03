@@ -27,17 +27,24 @@ public class ParkingSlot {
 
     private double pricePerHour;
 
+    // Distinguish manual occupancy from customer bookings
+    @Column(name = "manually_occupied", nullable = false,
+            columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean manuallyOccupied = false;
+
     public ParkingSlot() {
     }
 
     public ParkingSlot(String slotNumber, int floor,
                        String vehicleType, String status,
                        double pricePerHour) {
+
         this.slotNumber = slotNumber;
         this.floor = floor;
         this.vehicleType = vehicleType;
         this.status = status;
         this.pricePerHour = pricePerHour;
+        this.manuallyOccupied = false;
     }
 
     public Long getId() {
@@ -86,5 +93,13 @@ public class ParkingSlot {
 
     public void setPricePerHour(double pricePerHour) {
         this.pricePerHour = pricePerHour;
+    }
+
+    public boolean isManuallyOccupied() {
+        return manuallyOccupied;
+    }
+
+    public void setManuallyOccupied(boolean manuallyOccupied) {
+        this.manuallyOccupied = manuallyOccupied;
     }
 }

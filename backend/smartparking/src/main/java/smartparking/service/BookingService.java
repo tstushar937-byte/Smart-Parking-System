@@ -2,6 +2,7 @@
 package smartparking.service;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -17,6 +18,8 @@ import smartparking.repository.UserRepository;
 @Service
 public class BookingService {
 
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+
     private final BookingRepository bookingRepository;
     private final ParkingSlotRepository parkingSlotRepository;
     private final UserRepository userRepository;
@@ -31,7 +34,7 @@ public class BookingService {
         this.userRepository = userRepository;
     }
 
-    // Existing method for immediate parking
+    // Method for immediate parking
     @Transactional
     public Booking createBooking(
             Long userId,
@@ -44,7 +47,7 @@ public class BookingService {
                 slotId,
                 vehicleNumber,
                 durationHours,
-                LocalDateTime.now()
+                LocalDateTime.now(IST)
         );
     }
 
@@ -72,13 +75,14 @@ public class BookingService {
                     "Arrival date and time are required");
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        
-        System.out.println("SERVER TIME: " + now);
-        System.out.println("BOOKING START TIME: " + startTime);
-        System.out.println("BOOKING STARTS NOW: " + !startTime.isAfter(now));
+        // Always use Indian Standard Time
+        LocalDateTime now = LocalDateTime.now(IST);
 
-        if (startTime.isBefore(now)) {
+        System.out.println("SERVER TIME (IST): " + now);
+        System.out.println("BOOKING START TIME: " + startTime);
+
+        // Allow one-minute tolerance for immediate bookings
+        if (startTime.isBefore(now.minusMinutes(1))) {
             throw new IllegalArgumentException(
                     "Arrival time cannot be in the past");
         }
@@ -108,16 +112,19 @@ public class BookingService {
                     "This parking slot is under construction");
         }
 
-        boolean bookingStartsNow =
-        !startTime.isAfter(now.plusMinutes(1));
+        // Determine whether the booking starts immediately
+        boolean bookingStartsNow = !startTime.isAfter(now);
 
-        // Use actual server time for immediate bookings
+        System.out.println("BOOKING STARTS NOW: " + bookingStartsNow);
+
+        // Preserve the selected time for advance bookings
         LocalDateTime bookingStartTime =
                 bookingStartsNow ? now : startTime;
 
         LocalDateTime endTime =
                 bookingStartTime.plusHours(durationHours);
 
+        // Prevent overlapping bookings
         boolean alreadyBooked =
                 bookingRepository.existsOverlappingBooking(
                         slotId,
@@ -126,15 +133,15 @@ public class BookingService {
                 );
 
         if (alreadyBooked) {
-             throw new RuntimeException(
-                "This parking slot is already booked for the selected time");
+            throw new RuntimeException(
+                    "This parking slot is already booked for the selected time");
         }
 
         if (bookingStartsNow &&
-             !"AVAILABLE".equalsIgnoreCase(slot.getStatus())) {
+                !"AVAILABLE".equalsIgnoreCase(slot.getStatus())) {
 
-             throw new RuntimeException(
-                "Parking slot is not currently available");
+            throw new RuntimeException(
+                    "Parking slot is not currently available");
         }
 
         double totalAmount =
@@ -152,14 +159,14 @@ public class BookingService {
         booking.setTotalAmount(totalAmount);
         booking.setStatus("CONFIRMED");
 
+        // Occupy the slot immediately for current bookings
         if (bookingStartsNow) {
-                slot.setStatus("OCCUPIED");
-                parkingSlotRepository.save(slot);
+            slot.setStatus("OCCUPIED");
+            parkingSlotRepository.save(slot);
         }
 
-       return bookingRepository.save(booking);
-}
-
+        return bookingRepository.save(booking);
+    }
 
     // Cancel booking for the authenticated customer
     @Transactional
@@ -176,32 +183,48 @@ public class BookingService {
                     "Only confirmed bookings can be cancelled");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(IST);
 
         if (!booking.getEndTime().isAfter(now)) {
             throw new RuntimeException(
                     "This booking has already ended and cannot be cancelled");
         }
 
+        // Cancel the booking first
+        booking.setStatus("CANCELLED");
+        bookingRepository.saveAndFlush(booking);
+
         // Release the slot only if this booking is currently active
         if (!booking.getStartTime().isAfter(now)) {
 
             ParkingSlot slot = booking.getParkingSlot();
 
-            slot.setStatus("AVAILABLE");
+            boolean anotherActiveBooking =
+                    bookingRepository.findActiveBookings(now)
+                            .stream()
+                            .anyMatch(activeBooking ->
+                                    activeBooking.getParkingSlot()
+                                            .getId()
+                                            .equals(slot.getId()));
 
-            parkingSlotRepository.save(slot);
+            if (!anotherActiveBooking &&
+                    !slot.isManuallyOccupied() &&               
+                    "OCCUPIED".equalsIgnoreCase(slot.getStatus())) {
+
+                slot.setStatus("AVAILABLE");
+                parkingSlotRepository.save(slot);
+            }
         }
 
-        booking.setStatus("CANCELLED");
-
-        return bookingRepository.save(booking);
+        return booking;
     }
 
+    // Get all bookings for admin
     public List<Booking> getAllBookings() {
         return bookingRepository.findAll();
     }
 
+    // Get bookings for a specific customer
     public List<Booking> getBookingsByUser(Long userId) {
         return bookingRepository.findByUserId(userId);
     }

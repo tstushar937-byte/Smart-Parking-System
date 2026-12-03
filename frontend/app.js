@@ -11,7 +11,7 @@ let parkingData = {
     4: []
 };
 
-async function fetchParkingSlots() {
+async function fetchParkingSlots(silent = false) {
 
     try {
 
@@ -61,7 +61,9 @@ async function fetchParkingSlots() {
 
         console.error("Parking API Error:", error);
 
-        alert("Unable to load parking slots. Please check your backend.");
+        if (!silent) {
+            alert("Unable to load parking slots. Please check your backend.");
+        }
 
     }
 }
@@ -183,6 +185,13 @@ function loadParkingSlots() {
 
             };
 
+        }
+
+        if (
+            slot.id === selectedSlotId &&
+            slot.status === "available"
+        ) {
+            div.classList.add("selected-slot");
         }
 
 
@@ -375,6 +384,13 @@ document.getElementById("bookingForm").addEventListener("submit", async function
     if (!vehicleNumberPattern.test(vehicleNumber)) {
         alert("Please enter a valid Indian vehicle number.\nExample: UK04AB1234");
         return;
+    }
+
+    // Refresh arrival time before submitting immediate booking
+    if (
+        document.getElementById("bookingType").value === "immediate"
+    ) {
+        updateBookingType();
     }
 
     const duration = document.getElementById("duration").value;
@@ -1237,6 +1253,24 @@ document.addEventListener(
 
         updateCustomerNavbar();
 
+        // Automatically refresh customer parking slots
+        async function refreshParkingStatus() {
+
+            try {
+
+                if (!document.hidden &&
+                    localStorage.getItem("userRole") !== "ADMIN") {
+
+                    await fetchParkingSlots(true);
+                }
+
+            } finally {
+
+                setTimeout(refreshParkingStatus, 10000);
+            }
+        }
+
+        setTimeout(refreshParkingStatus, 10000);
     }
 );
 
